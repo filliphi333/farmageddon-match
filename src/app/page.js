@@ -1,18 +1,40 @@
+'use client';
+
 import Image from 'next/image';
+import { useState } from 'react';
 import AnimalMatchGame from '@/components/AnimalMatchGame';
+import { normalTheme } from '@/utils/themes/normalTheme';
+
+const DEFAULT_BACKGROUND_VIDEO = '/videos/farm-background.mp4';
 
 export default function Home() {
+  const [activeTheme, setActiveTheme] = useState(normalTheme);
+  const backgroundVideo = activeTheme.backgroundVideo || DEFAULT_BACKGROUND_VIDEO;
+  const isBarnBlizzardTheme = activeTheme.id === 'barn-blizzard';
+
   return (
-    <main className="game-page px-3 py-4 sm:px-6 sm:py-8">
+    <main className={`game-page ${activeTheme.className} px-3 py-4 sm:px-6 sm:py-8`}>
       <video
+        key={backgroundVideo}
         className="background-video"
         autoPlay
         muted
-        loop
+        loop={!isBarnBlizzardTheme}
         playsInline
         aria-hidden="true"
+        onLoadedMetadata={(event) => {
+          if (isBarnBlizzardTheme && event.currentTarget.duration > 5) {
+            event.currentTarget.currentTime = 5;
+          }
+        }}
+        onTimeUpdate={(event) => {
+          if (isBarnBlizzardTheme && event.currentTarget.currentTime >= 10) {
+            event.currentTarget.currentTime = 5;
+            event.currentTarget.play().catch(() => {});
+          }
+        }}
       >
-        <source src="/videos/farm-background.mp4" type="video/mp4" />
+        <source src={backgroundVideo} type="video/mp4" />
       </video>
 
       <div className="background-overlay" />
@@ -30,7 +52,7 @@ export default function Home() {
               sizes="(max-width: 640px) 82vw, 420px"
             />
           </div>
-          <AnimalMatchGame />
+          <AnimalMatchGame onThemeChange={setActiveTheme} />
         </div>
       </section>
     </main>

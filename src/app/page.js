@@ -1,4 +1,5 @@
-import AnimalMatchGame from '@/Components/AnimalMatchGame';
+import Image from 'next/image';
+import AnimalMatchGame from '@/components/AnimalMatchGame';
 
 export default function Home() {
   return (
@@ -16,16 +17,21 @@ export default function Home() {
 
       <div className="background-overlay" />
 
-      <section className="game-content mx-auto flex min-h-[calc(100vh-2rem)] w-full max-w-4xl flex-col items-center justify-center gap-3 sm:min-h-[calc(100vh-4rem)] sm:gap-5">
-        <header className="text-center text-white drop-shadow-md">
-          <h1 className="text-[clamp(2rem,8vw,4.5rem)] font-black leading-none tracking-normal">
-            Animal Match-3
-          </h1>
-          <p className="mt-2 text-sm font-semibold text-white/90 sm:text-base">
-            Cute swaps, big cascades, twenty moves.
-          </p>
-        </header>
-        <AnimalMatchGame />
+      <section className="game-content mx-auto flex min-h-[calc(100vh-2rem)] w-full max-w-5xl items-center justify-center sm:min-h-[calc(100vh-4rem)]">
+        <div className="game-frame">
+          <div className="game-logo-wrap" aria-label="Farmageddon Match">
+            <Image
+              className="game-logo"
+              src="/images/farmageddon-logo-v2.png"
+              alt="Farmageddon Match"
+              width={1533}
+              height={992}
+              priority
+              sizes="(max-width: 640px) 82vw, 420px"
+            />
+          </div>
+          <AnimalMatchGame />
+        </div>
       </section>
     </main>
   );

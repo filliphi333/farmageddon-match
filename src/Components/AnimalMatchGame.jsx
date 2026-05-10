@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ANIMAL_COLORS,
   ANIMAL_SOUNDS,
@@ -17,6 +17,10 @@ import {
 
 const GOAL_SCORE = 500;
 const STARTING_MOVES = 20;
+const BACKGROUND_MUSIC_PATH = '/sounds/background-music.mp3';
+const BACKGROUND_MUSIC_VOLUME = 0.2;
+const CHEERING_SOUND_PATH = '/sounds/cheering.mp3';
+const FIREWORKS_SOUND_PATH = '/sounds/fireworks.mp3';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const getMainMatchedAnimal = (grid, matches) => {
@@ -41,10 +45,54 @@ export default function AnimalMatchGame() {
   const [swapTilesState, setSwapTilesState] = useState(() => new Set());
   const [scorePulse, setScorePulse] = useState(false);
   const [floatingScore, setFloatingScore] = useState(null);
+  const [isMuted, setIsMuted] = useState(false);
+  const [hasStartedAudio, setHasStartedAudio] = useState(false);
+  const [showFireworks, setShowFireworks] = useState(false);
   const audioContextRef = useRef(null);
+  const backgroundMusicRef = useRef(null);
+  const celebrationAudioRefs = useRef([]);
+  const celebrationTimeoutRef = useRef(null);
+  const hasCelebratedWinRef = useRef(false);
+
+  const startBackgroundMusic = useCallback((ignoreMuted = false) => {
+    if (typeof window === 'undefined' || (isMuted && !ignoreMuted)) return;
+    if (hasStartedAudio && backgroundMusicRef.current && !backgroundMusicRef.current.paused) return;
+
+    try {
+      const music = backgroundMusicRef.current ?? new Audio(BACKGROUND_MUSIC_PATH);
+      music.loop = true;
+      music.volume = BACKGROUND_MUSIC_VOLUME;
+      backgroundMusicRef.current = music;
+
+      const playPromise = music.play();
+      if (playPromise) {
+        playPromise.catch((error) => {
+          console.warn('Background music could not start:', error);
+        });
+      }
+
+      setHasStartedAudio(true);
+    } catch (error) {
+      console.warn('Background music could not start:', error);
+    }
+  }, [hasStartedAudio, isMuted]);
+
+  useEffect(() => {
+    return () => {
+      if (backgroundMusicRef.current) {
+        backgroundMusicRef.current.pause();
+        backgroundMusicRef.current = null;
+      }
+      celebrationAudioRefs.current.forEach((audio) => audio.pause());
+      celebrationAudioRefs.current = [];
+      if (celebrationTimeoutRef.current) {
+        clearTimeout(celebrationTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const playTone = useCallback((frequency, duration = 0.08, type = 'sine') => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || isMuted) return;
 
     try {
       const AudioContext = window.AudioContext || window.webkitAudioContext;
@@ -67,10 +115,10 @@ export default function AnimalMatchGame() {
     } catch {
       // Sound is optional; browser audio restrictions should not affect gameplay.
     }
-  }, []);
+  }, [isMuted]);
 
   const playAnimalSound = useCallback((animal) => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || isMuted) return;
 
     const soundPath = ANIMAL_SOUNDS[animal];
     if (!soundPath) return;
@@ -88,9 +136,35 @@ export default function AnimalMatchGame() {
     } catch {
       // Animal sounds are optional polish; failed audio should not affect the game.
     }
-  }, []);
+  }, [isMuted]);
+
+  const playWinCelebrationSounds = useCallback(() => {
+    if (typeof window === 'undefined' || isMuted) return;
+
+    try {
+      const cheering = new Audio(CHEERING_SOUND_PATH);
+      const fireworks = new Audio(FIREWORKS_SOUND_PATH);
+
+      cheering.volume = 0.75;
+      fireworks.volume = 0.65;
+      celebrationAudioRefs.current = [cheering, fireworks];
+
+      cheering.play().catch(() => {});
+      fireworks.play().catch(() => {});
+    } catch {
+      // Celebration sounds are optional and should not break gameplay.
+    }
+  }, [isMuted]);
 
   const startNewGame = useCallback(() => {
+    startBackgroundMusic();
+    hasCelebratedWinRef.current = false;
+    if (celebrationTimeoutRef.current) {
+      clearTimeout(celebrationTimeoutRef.current);
+      celebrationTimeoutRef.current = null;
+    }
+    celebrationAudioRefs.current.forEach((audio) => audio.pause());
+    celebrationAudioRefs.current = [];
     setGrid(createRandomGrid());
     setScore(0);
     setMovesLeft(STARTING_MOVES);
@@ -103,14 +177,39 @@ export default function AnimalMatchGame() {
     setFreshTiles(new Set());
     setSwapTilesState(new Set());
     setFloatingScore(null);
-  }, []);
+    setShowFireworks(false);
+  }, [startBackgroundMusic]);
+
+  const toggleAudio = useCallback(() => {
+    const nextMuted = !isMuted;
+    setIsMuted(nextMuted);
+
+    if (nextMuted) {
+      backgroundMusicRef.current?.pause();
+      celebrationAudioRefs.current.forEach((audio) => audio.pause());
+      celebrationAudioRefs.current = [];
+      return;
+    }
+
+    startBackgroundMusic(true);
+  }, [isMuted, startBackgroundMusic]);
 
   const finishTurn = useCallback((nextScore, nextMovesLeft) => {
     if (nextScore >= GOAL_SCORE) {
       setGameState('won');
       setMessage('You won! Great matching.');
-      playTone(740, 0.14, 'triangle');
-      setTimeout(() => playTone(980, 0.16, 'triangle'), 120);
+      if (!hasCelebratedWinRef.current) {
+        hasCelebratedWinRef.current = true;
+        setShowFireworks(true);
+        playWinCelebrationSounds();
+        playTone(740, 0.14, 'triangle');
+        setTimeout(() => playTone(980, 0.16, 'triangle'), 120);
+
+        celebrationTimeoutRef.current = setTimeout(() => {
+          setShowFireworks(false);
+          celebrationTimeoutRef.current = null;
+        }, 4500);
+      }
       return;
     }
 
@@ -122,7 +221,7 @@ export default function AnimalMatchGame() {
     }
 
     setMessage(`Keep going. ${nextMovesLeft} moves left.`);
-  }, [playTone]);
+  }, [playTone, playWinCelebrationSounds]);
 
   const addScore = useCallback((points) => {
     setScore((currentScore) => currentScore + points);
@@ -170,6 +269,8 @@ export default function AnimalMatchGame() {
 
   const handleTileClick = async (row, col) => {
     if (gameState !== 'playing' || isBusy || !grid[row][col]) return;
+
+    startBackgroundMusic();
 
     const clickedTile = { row, col };
 
@@ -239,6 +340,20 @@ export default function AnimalMatchGame() {
 
   return (
     <section className="game-shell" aria-label="Animal match-3 game">
+      {showFireworks && (
+        <div className="fireworks-overlay" aria-hidden="true">
+          <div className="firework firework-1" />
+          <div className="firework firework-2" />
+          <div className="firework firework-3" />
+          <div className="firework firework-4" />
+          <div className="firework firework-5" />
+          <div className="firework-star star-1">★</div>
+          <div className="firework-star star-2">★</div>
+          <div className="firework-star star-3">✦</div>
+          <div className="firework-star star-4">✦</div>
+        </div>
+      )}
+
       <div className="game-hud" aria-live="polite">
         <div className={`stat-card stat-card-score ${scorePulse ? 'score-pop' : ''}`}>
           <span className="stat-label">Score</span>
@@ -301,6 +416,15 @@ export default function AnimalMatchGame() {
 
       <button className="new-game-button" onClick={startNewGame} type="button">
         New Game
+      </button>
+
+      <button
+        className="audio-toggle-button"
+        onClick={toggleAudio}
+        type="button"
+        aria-pressed={isMuted}
+      >
+        {isMuted ? 'Muted' : 'Sound On'}
       </button>
 
       <p className="game-instructions">
